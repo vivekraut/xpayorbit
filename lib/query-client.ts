@@ -1,20 +1,39 @@
 import { fetch } from "expo/fetch";
+import { Platform } from "react-native";
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
 /**
- * Gets the base URL for the Express API server (e.g., "http://localhost:3000")
- * @returns {string} The API base URL
+ * Returns the base URL for the Express API server.
+ *
+ * - On **web** (Vercel or local Expo web): returns `window.location.origin` so
+ *   that API calls use the same origin as the frontend (no CORS, no config needed).
+ * - On **native**: reads `EXPO_PUBLIC_API_URL` (preferred) or the legacy
+ *   `EXPO_PUBLIC_DOMAIN` variable.
  */
 export function getApiUrl(): string {
-  let host = process.env.EXPO_PUBLIC_DOMAIN;
-
-  if (!host) {
-    throw new Error("EXPO_PUBLIC_DOMAIN is not set");
+  if (Platform.OS === "web") {
+    // In a browser environment, use the current origin so requests go to the
+    // same host (works for both Vercel production and local `expo start --web`).
+    if (globalThis.window !== undefined) {
+      return globalThis.window.location.origin;
+    }
+    return "";
   }
 
-  let url = new URL(`https://${host}`);
+  // Native (iOS / Android) — needs an explicit server URL.
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (apiUrl) {
+    return apiUrl.startsWith("http") ? apiUrl : `https://${apiUrl}`;
+  }
 
-  return url.href;
+  // Backward-compatible fallback.
+  const host = process.env.EXPO_PUBLIC_DOMAIN;
+  if (!host) {
+    throw new Error(
+      "EXPO_PUBLIC_API_URL is not set. Required for native builds."
+    );
+  }
+  return `https://${host}`;
 }
 
 async function throwIfResNotOk(res: Response) {
@@ -27,7 +46,7 @@ async function throwIfResNotOk(res: Response) {
 export async function apiRequest(
   method: string,
   route: string,
-  data?: unknown | undefined,
+  data?: unknown,
 ): Promise<Response> {
   const baseUrl = getApiUrl();
   const url = new URL(route, baseUrl);
